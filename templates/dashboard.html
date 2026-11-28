@@ -1,0 +1,437 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>SMARTCARE - IoT Security Centre</title>
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+
+<div class="dashboard">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+
+        <div class="brand">
+            <h1>SMARTCARE</h1>
+            <p>IoT SECURITY CENTRE</p>
+        </div>
+
+        <div class="sidebar-menu">
+
+            <h4>MAIN MENU</h4>
+
+            <a href="#overview">▦ Dashboard</a>
+            <a href="#devices">♧ IoT Devices</a>
+            <a href="#security">◇ Security Monitoring</a>
+            <a href="#incidents">✉ Security Message Centre</a>
+
+            <a href="https://192.168.131.10:5636"
+               target="_blank"
+               rel="noopener noreferrer">
+                ▣ EveBox Investigation ↗
+            </a>
+
+            <a href="#network">⌘ Network Monitoring</a>
+            <a href="#events">☰ Recent Events</a>
+
+        </div>
+
+        <div class="sidebar-footer">
+            <span class="live-dot"></span>
+
+            <div>
+                <strong>Monitoring System</strong>
+                <p>Smart House Prototype</p>
+            </div>
+        </div>
+
+    </aside>
+
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+
+        <!-- HEADER -->
+        <header class="top-header" id="overview">
+
+            <div>
+                <h1>Smart House Security Dashboard</h1>
+                <p>Integrated IoT and Network Security Monitoring</p>
+            </div>
+
+            <div style="display:flex;align-items:center;gap:18px;">
+
+                <button id="message-button"
+                        type="button"
+                        onclick="document.getElementById('incidents').scrollIntoView({behavior:'smooth'})"
+                        style="position:relative;padding:12px 17px;border-radius:10px;border:1px solid #29445f;background:#172a40;color:white;cursor:pointer;font-size:19px;">
+
+                    ✉
+
+                    <span id="message-count"
+                          style="position:absolute;top:-8px;right:-8px;background:#dc4141;color:white;border-radius:50%;min-width:21px;height:21px;font-size:11px;display:flex;align-items:center;justify-content:center;">
+                        0
+                    </span>
+
+                </button>
+
+                <div class="header-status">
+                    <span class="live-dot"></span>
+                    SYSTEM MONITORING
+                </div>
+
+            </div>
+
+        </header>
+
+
+        <!-- DASHBOARD STATISTICS -->
+        <section class="stats-grid">
+
+            <div class="stat-card">
+                <p>Total IoT Devices</p>
+                <h2 id="device-count">0</h2>
+                <span>Registered devices</span>
+            </div>
+
+            <div class="stat-card">
+                <p>Normal Devices</p>
+                <h2 id="normal-count">0</h2>
+                <span>Normal operating states</span>
+            </div>
+
+            <div class="stat-card">
+                <p>Security Alerts</p>
+                <h2 id="alert-count">0</h2>
+                <span>Suricata detections</span>
+            </div>
+
+            <div class="stat-card">
+                <p>Critical Alerts</p>
+                <h2 id="critical-count">0</h2>
+                <span>Critical classified incidents</span>
+            </div>
+
+        </section>
+
+
+        <!-- INCIDENT SUMMARY -->
+        <section class="stats-grid">
+
+            <div class="stat-card">
+                <p>Open Incidents</p>
+                <h2 id="incident-count">0</h2>
+                <span>Require investigation</span>
+            </div>
+
+            <div class="stat-card">
+                <p>High Severity</p>
+                <h2 id="high-count">0</h2>
+                <span>High priority incidents</span>
+            </div>
+
+            <div class="stat-card">
+                <p>Medium Severity</p>
+                <h2 id="medium-count">0</h2>
+                <span>Suspicious activity</span>
+            </div>
+
+            <div class="stat-card">
+                <p>Low Severity</p>
+                <h2 id="low-count">0</h2>
+                <span>Monitoring warnings</span>
+            </div>
+
+        </section>
+
+
+        <!-- IOT DEVICE MONITORING -->
+        <section class="panel" id="devices">
+
+            <div class="section-heading">
+
+                <div>
+                    <h2>IoT Device Monitoring</h2>
+                    <p>Live sensor and smart-house device status</p>
+                </div>
+
+                <span class="section-tag">IOT DEVICES</span>
+
+            </div>
+
+
+            <div class="device-grid">
+
+                <div class="device-card" id="card-door">
+                    <div class="device-icon">🚪</div>
+                    <h3>Smart Front Door</h3>
+                    <p>Door security monitoring</p>
+                    <span id="door-status"
+                          class="device-status">Loading</span>
+                </div>
+
+
+                <div class="device-card" id="card-cctv">
+                    <div class="device-icon">📹</div>
+                    <h3>CCTV Camera</h3>
+                    <p>Camera monitoring</p>
+                    <span id="cctv-status"
+                          class="device-status">Loading</span>
+                </div>
+
+
+                <div class="device-card" id="card-motion">
+                    <div class="device-icon">🚶</div>
+                    <h3>Motion Sensor</h3>
+                    <p>Movement detection</p>
+                    <span id="motion-status"
+                          class="device-status">Loading</span>
+                </div>
+
+
+                <div class="device-card" id="card-temperature">
+                    <div class="device-icon">🌡️</div>
+                    <h3>Temperature Sensor</h3>
+                    <p>Latest live reading</p>
+
+                    <span id="temperature-status"
+                          class="device-status">Loading</span>
+
+                    <p id="temperature">-- °C</p>
+                </div>
+
+
+                <div class="device-card" id="card-smoke">
+                    <div class="device-icon">🔥</div>
+                    <h3>Smoke Detector</h3>
+                    <p>Smoke monitoring</p>
+                    <span id="smoke-status"
+                          class="device-status">Loading</span>
+                </div>
+
+
+                <div class="device-card" id="card-emergency">
+                    <div class="device-icon">🆘</div>
+                    <h3>Emergency Assistance</h3>
+                    <p>Resident assistance</p>
+                    <span id="emergency-status"
+                          class="device-status">Loading</span>
+                </div>
+
+            </div>
+
+            <p class="note">
+                The temperature sensor sends live readings.
+                The other five device states are software simulations
+                for this prototype.
+            </p>
+
+        </section>
+
+
+        <!-- SECURITY MESSAGE CENTRE -->
+        <section class="panel" id="incidents">
+
+            <div class="section-heading">
+
+                <div>
+                    <h2>✉ Security Message Centre</h2>
+                    <p>Security incidents, threat information and recommended actions</p>
+                </div>
+
+                <span class="section-tag" id="incident-total">
+                    0 INCIDENTS
+                </span>
+
+            </div>
+
+            <div id="incident-list">
+
+                <div class="security-empty">
+                    Loading security incidents...
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- SURICATA SECURITY MONITORING -->
+        <section class="panel" id="security">
+
+            <div class="section-heading">
+
+                <div>
+                    <h2>Live Security Monitoring — Suricata</h2>
+                    <p>Network intrusion detection and security events</p>
+                </div>
+
+                <span class="section-tag">SURICATA IDS</span>
+
+            </div>
+
+            <div id="security-alert-list">
+
+                <div class="security-empty">
+                    Loading Suricata security alerts...
+                </div>
+
+            </div>
+
+            <p class="note">
+                Alerts are read from the Suricata EVE JSON log.
+                Investigate alerts before treating them as confirmed attacks.
+            </p>
+
+        </section>
+
+
+        <!-- ZEEK NETWORK MONITORING -->
+        <section class="panel" id="network">
+
+            <div class="section-heading">
+
+                <div>
+                    <h2>Network Traffic Monitoring — Zeek</h2>
+                    <p>Network connections and HTTP activity</p>
+                </div>
+
+                <span class="section-tag">ZEEK NETWORK ANALYSIS</span>
+
+            </div>
+
+
+            <div class="stats-grid">
+
+                <div class="stat-card">
+                    <p>Network Connections</p>
+                    <h2 id="zeek-connection-count">0</h2>
+                    <span>Recent connection records</span>
+                </div>
+
+                <div class="stat-card">
+                    <p>HTTP Events</p>
+                    <h2 id="zeek-http-count">0</h2>
+                    <span>Recent HTTP records</span>
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- EVEBOX DIRECT ACCESS -->
+        <section class="panel" id="evebox">
+
+            <div class="section-heading">
+
+                <div>
+                    <h2>EveBox Security Investigation</h2>
+                    <p>Dedicated Suricata security investigation interface</p>
+                </div>
+
+                <span class="section-tag">EVEBOX</span>
+
+            </div>
+
+
+            <div class="evebox-toolbar">
+
+                <div>
+                    <span class="live-dot"></span>
+                    EveBox server: HTTPS port 5636
+                </div>
+
+                <a href="https://192.168.131.10:5636"
+                   target="_blank"
+                   rel="noopener noreferrer">
+                    Open EveBox ↗
+                </a>
+
+            </div>
+
+
+            <p class="note">
+                EveBox is opened separately in a new browser tab.
+                Login and authentication are handled by EveBox.
+                No EveBox login form is displayed inside SMARTCARE.
+            </p>
+
+        </section>
+
+
+        <!-- RECENT IOT EVENTS -->
+        <section class="panel" id="events">
+
+            <div class="section-heading">
+
+                <div>
+                    <h2>Recent IoT Events</h2>
+                    <p>Latest readings received from smart-house devices</p>
+                </div>
+
+                <span class="section-tag">EVENT LOG</span>
+
+            </div>
+
+
+            <div class="table-container">
+
+                <table>
+
+                    <thead>
+                        <tr>
+                            <th>Device</th>
+                            <th>Reading / Value</th>
+                            <th>Status</th>
+                            <th>Timestamp</th>
+                        </tr>
+                    </thead>
+
+                    <tbody id="event-table">
+
+                        <tr>
+                            <td colspan="4">
+                                Loading events...
+                            </td>
+                        </tr>
+
+                    </tbody>
+
+                </table>
+
+            </div>
+
+        </section>
+
+
+        <!-- FOOTER -->
+        <footer class="dashboard-footer">
+
+            <p id="last-updated">
+                Waiting for dashboard data...
+            </p>
+
+            <p>
+                SMARTCARE | IoT Security Monitoring Prototype
+            </p>
+
+        </footer>
+
+    </main>
+
+</div>
+
+
+<!-- DASHBOARD JAVASCRIPT -->
+<script src="{{ url_for('static', filename='dashboard.js') }}"></script>
+
+</body>
+</html>

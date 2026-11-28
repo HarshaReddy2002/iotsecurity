@@ -1,0 +1,253 @@
+
+async function updateDashboard() {
+    try {
+        const response = await fetch("/api/status");
+
+        if (!response.ok) {
+            throw new Error("Dashboard API request failed");
+        }
+
+        const data = await response.json();
+
+        // --------------------------------
+        // Dashboard statistics
+        // --------------------------------
+
+        const deviceCount = document.getElementById("device-count");
+        const normalCount = document.getElementById("normal-count");
+        const alertCount = document.getElementById("alert-count");
+        const criticalCount = document.getElementById("critical-count");
+
+        if (deviceCount) {
+            deviceCount.textContent = data.device_count ?? 0;
+        }
+
+        if (normalCount) {
+            normalCount.textContent = data.normal_count ?? 0;
+        }
+
+        if (alertCount) {
+            alertCount.textContent = data.alert_count ?? 0;
+        }
+
+        if (criticalCount) {
+            criticalCount.textContent = data.critical_count ?? 0;
+        }
+
+        // --------------------------------
+        // Temperature sensor
+        // --------------------------------
+
+        const temperature = document.getElementById("temperature");
+
+        if (temperature) {
+            const value = data.temperature;
+
+            temperature.textContent =
+                value !== null && value !== undefined
+                    ? Number(value).toFixed(1) + " °C"
+                    : "-- °C";
+        }
+
+        // --------------------------------
+        // IoT device status
+        // --------------------------------
+
+        const devices = data.devices || {};
+
+        function updateDevice(elementId, deviceId) {
+            const element = document.getElementById(elementId);
+
+            if (!element) return;
+
+            const device = devices[deviceId];
+
+            if (!device) {
+                element.textContent = "Unavailable";
+                element.className = "device-status offline";
+                return;
+            }
+
+            const status = String(device.status || "unknown");
+
+            element.textContent = status.replaceAll("_", " ");
+
+            element.className = "device-status";
+
+            if (device.online === false) {
+                element.classList.add("offline");
+            } else if (
+                ["alert", "warning", "smoke_detected", "unlocked",
+                 "movement_detected", "emergency", "critical"].includes(
+                    status.toLowerCase()
+                )
+            ) {
+                element.classList.add("warning");
+            } else {
+                element.classList.add("online");
+            }
+        }
+
+        updateDevice("door-status", "IOT-DOOR-001");
+        updateDevice("cctv-status", "IOT-CCTV-001");
+        updateDevice("motion-status", "IOT-MOTION-001");
+        updateDevice("temperature-status", "IOT-TEMP-001");
+        updateDevice("smoke-status", "IOT-SMOKE-001");
+        updateDevice("emergency-status", "IOT-HELP-001");
+
+        // --------------------------------
+        // Suricata security alerts
+        // --------------------------------
+
+        const alertContainer =
+            document.getElementById("security-alert-list");
+
+        if (alertContainer) {
+            alertContainer.replaceChildren();
+
+            const alerts = data.security_alerts || [];
+
+            if (alerts.length === 0) {
+                const message = document.createElement("div");
+
+                message.className = "security-empty";
+                message.textContent =
+                    "No Suricata alert records currently available.";
+
+                alertContainer.appendChild(message);
+            } else {
+                alerts.forEach(alert => {
+                    const card = document.createElement("div");
+                    card.className = "security-alert";
+
+                    const details = document.createElement("div");
+
+                    const title = document.createElement("strong");
+                    title.textContent =
+                        alert.signature || "Unknown alert";
+
+                    const source = document.createElement("p");
+                    source.textContent =
+                        "Source: " + (alert.source_ip || "Unknown") +
+                        " → Destination: " +
+                        (alert.destination_ip || "Unknown");
+
+                    const timestamp = document.createElement("small");
+                    timestamp.textContent =
+                        alert.timestamp || "Unknown timestamp";
+
+                    const severity = document.createElement("span");
+                    severity.className = "severity";
+                    severity.textContent =
+                        "Severity " + (alert.severity ?? "Unknown");
+
+                    details.append(title, source, timestamp);
+                    card.append(details, severity);
+
+                    alertContainer.appendChild(card);
+                });
+            }
+        }
+
+        // --------------------------------
+        // Zeek network statistics
+        // --------------------------------
+
+        const zeek = data.zeek || {};
+
+        const zeekConnections =
+            document.getElementById("zeek-connection-count");
+
+        const zeekHttp =
+            document.getElementById("zeek-http-count");
+
+        if (zeekConnections) {
+            zeekConnections.textContent =
+                zeek.connection_count ?? 0;
+        }
+
+        if (zeekHttp) {
+            zeekHttp.textContent =
+                zeek.http_event_count ?? 0;
+        }
+
+        // --------------------------------
+        // Recent IoT events
+        // --------------------------------
+
+        const eventTable = document.getElementById("event-table");
+
+        if (eventTable) {
+            eventTable.replaceChildren();
+
+            const events = data.recent_events || [];
+
+            if (events.length === 0) {
+                const row = document.createElement("tr");
+                const cell = document.createElement("td");
+
+                cell.colSpan = 4;
+                cell.textContent = "No recent events available.";
+                row.appendChild(cell);
+                eventTable.appendChild(row);
+            } else {
+                events.forEach(event => {
+                    const row = document.createElement("tr");
+
+                    const deviceCell = document.createElement("td");
+                    deviceCell.textContent =
+                        event.device_id || event.device || "Unknown";
+
+                    const eventCell = document.createElement("td");
+                    eventCell.textContent =
+                        event.status || event.event || event.type || "Event";
+
+                    const timeCell = document.createElement("td");
+                    timeCell.textContent =
+                        event.received_at || event.timestamp || "Unknown";
+
+                    const sourceCell = document.createElement("td");
+                    sourceCell.textContent =
+                        event.simulated === true ? "Simulated" : "Live";
+
+                    row.append(
+                        deviceCell,
+                        eventCell,
+                        timeCell,
+                        sourceCell
+                    );
+
+                    eventTable.appendChild(row);
+                });
+            }
+        }
+
+        // --------------------------------
+        // Last updated timestamp
+        // --------------------------------
+
+        const lastUpdated =
+            document.getElementById("last-updated");
+
+        if (lastUpdated) {
+            lastUpdated.textContent =
+                "Last updated: " + new Date().toLocaleTimeString();
+        }
+
+    } catch (error) {
+        console.error("Dashboard update failed:", error);
+
+        const lastUpdated =
+            document.getElementById("last-updated");
+
+        if (lastUpdated) {
+            lastUpdated.textContent = "Dashboard connection error";
+        }
+    }
+}
+
+// Initial dashboard load
+updateDashboard();
+
+// Refresh dashboard every 5 seconds
+setInterval(updateDashboard, 5000);
