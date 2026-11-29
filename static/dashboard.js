@@ -1,6 +1,7 @@
 
 let dashboardUpdateInFlight = false;
 const dashboardRefreshDelay = 2000;
+let messageCentreOpenedThisPageLoad = false;
 
 async function updateDashboard() {
     if (dashboardUpdateInFlight) return;
@@ -84,12 +85,32 @@ async function updateDashboard() {
         setText("medium-count", counts.medium ?? 0);
         setText("low-count", counts.low ?? 0);
 
-        // MESSAGE NOTIFICATION
+        // Count new incidents until the Message Centre is opened. Keep the
+        // read watermark in this browser so it survives navigation/reloads.
+        const messageReadKey = "smartcare-message-read-through";
+        const latestIncidentId = incidents.reduce(
+            (latest, incident) => Math.max(latest, Number(incident.id) || 0),
+            0
+        );
+        let readThrough = 0;
+        try {
+            readThrough = Number(localStorage.getItem(messageReadKey)) || 0;
+        } catch (error) {
+            // Continue with a session-only count if browser storage is disabled.
+        }
+        const isMessageCentre = window.location.pathname.replace(/\/$/, "") === "/incidents";
+        if (isMessageCentre && !messageCentreOpenedThisPageLoad) {
+            messageCentreOpenedThisPageLoad = true;
+            readThrough = latestIncidentId;
+            try {
+                localStorage.setItem(messageReadKey, String(readThrough));
+            } catch (error) {
+                // The open page still shows zero even when storage is unavailable.
+            }
+        }
         setText(
             "message-count",
-            data.unread_incident_count ??
-            data.open_incident_count ??
-            0
+            incidents.filter(incident => (Number(incident.id) || 0) > readThrough).length
         );
 
         setText(
@@ -110,7 +131,7 @@ async function updateDashboard() {
         const temperatureNote = document.getElementById("temperature-note");
         if (temperatureNote) {
             temperatureNote.textContent = data.temperature_simulated
-                ? "Estimated temperature while waiting for a sensor update"
+                ? "Estimated temperature; no live reading received"
                 : "Live reading from the sensor";
         }
 
@@ -242,7 +263,7 @@ async function updateDashboard() {
                 if (stateElement) {
                     stateElement.textContent = device.has_live_event
                         ? status.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase())
-                        : "Waiting for sensor update";
+                        : "No recent reading";
                 }
 
                 const unsafeStates = [

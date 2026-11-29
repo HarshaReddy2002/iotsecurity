@@ -100,7 +100,7 @@
                     <div class="device-title"><h3>Temperature Sensor</h3><p>Indoor air temperature</p></div>
                     <div class="temperature-reading-row"><strong id="temperature">--</strong><span class="temperature-unit">&deg;C</span><span class="comfort-pill">COMFORT</span></div>
                     <small id="temperature-state" class="temperature-state">Comfortable range</small>
-                    <small id="temperature-note" class="reading-note">Waiting for a sensor update.</small>
+                    <small id="temperature-note" class="reading-note">Estimated reading; no live value received.</small>
                     <div class="temperature-scale"><span id="temperature-scale-fill"></span></div>
                 </article>
                 <article class="device-card device-smoke" id="card-smoke">
@@ -139,6 +139,6 @@
         <footer class="dashboard-footer"><span id="last-updated">Waiting for dashboard data ...</span><span>SMARTCARE | Smart home monitoring</span></footer>
     </main>
 </div>
-<script src="{{ url_for('static', filename='dashboard.js') }}?v=6" defer></script>
+<script src="{{ url_for('static', filename='dashboard.js') }}?v=7" defer></script>
 </body>
 </html>
