@@ -1,10 +1,12 @@
 
 from flask import Flask, render_template, jsonify, request
 import json
+import math
 import os
+import threading
 from datetime import datetime
 
-from suricata_reader import get_suricata_alerts
+from suricata_reader import get_suricata_alerts, get_feed_status as get_suricata_feed_status
 from zeek_reader import get_zeek_data
 
 from security.incident_engine import (
@@ -15,7 +17,13 @@ from security.incident_engine import (
 
 app = Flask(__name__)
 
-IOT_LOG = os.path.expanduser("~/iot-lab/iot_events.log")
+_incident_lock = threading.Lock()
+_last_incident_source_signature = None
+
+IOT_LOG = os.path.expanduser(
+    os.environ.get("IOT_EVENTS_LOG", "~/iot-lab/iot_events.log")
+)
+IOT_EVENTS_READ_LIMIT = int(os.environ.get("IOT_EVENTS_READ_LIMIT", "1000"))
 
 DEVICE_NAMES = {
     "IOT-DOOR-001": "Smart Front Door",
@@ -24,6 +32,30 @@ DEVICE_NAMES = {
     "IOT-TEMP-001": "Temperature Sensor",
     "IOT-SMOKE-001": "Smoke Detector",
     "IOT-HELP-001": "Emergency Assistance"
+}
+
+DEFAULT_DEVICE_STATES = {
+    "IOT-DOOR-001": "locked",
+    "IOT-CCTV-001": "active",
+    "IOT-MOTION-001": "no_movement",
+    "IOT-TEMP-001": "normal",
+    "IOT-SMOKE-001": "clear",
+    "IOT-HELP-001": "ready"
+}
+
+try:
+    DEVICE_IPS = json.loads(os.environ.get("IOT_DEVICE_IPS", "{}"))
+    if not isinstance(DEVICE_IPS, dict):
+        DEVICE_IPS = {}
+except json.JSONDecodeError:
+    DEVICE_IPS = {}
+
+PAGES = {
+    "overview": ("Overview", "A clear view of device health and security activity."),
+    "security": ("Security monitoring", "Review intrusion detection alerts from Suricata."),
+    "incidents": ("Message centre", "Plain-language explanations and practical steps for security alerts."),
+    "network": ("Network monitoring", "See recent connection and web activity."),
+    "events": ("Recent events", "Review the latest readings received from IoT devices.")
 }
 
 
@@ -43,6 +75,8 @@ def read_last_lines(path, max_lines=5000):
 
         return data.splitlines()[-max_lines:]
 
+    except FileNotFoundError:
+        return []
     except OSError as error:
         print(f"IoT log error: {error}")
         return []
@@ -51,7 +85,7 @@ def read_last_lines(path, max_lines=5000):
 def read_iot_events():
     events = []
 
-    for line in read_last_lines(IOT_LOG):
+    for line in read_last_lines(IOT_LOG, max_lines=IOT_EVENTS_READ_LIMIT):
         try:
             event = json.loads(line)
 
@@ -132,31 +166,44 @@ def get_latest_device_states(events):
             latest[device_id] = event
 
     devices = {}
+    estimated_temperature = round(
+        21.5 + math.sin(datetime.now().timestamp() / 45) * 0.4,
+        1
+    )
 
     for device_id, name in DEVICE_NAMES.items():
         event = latest.get(device_id)
+        event_value = get_event_value(event) if event else None
+        simulated = (
+            event is None
+            or event.get("simulated", False)
+            or (device_id == "IOT-TEMP-001" and event_value is None)
+        )
+        estimated_value = (
+            estimated_temperature
+            if device_id == "IOT-TEMP-001" else None
+        )
+        if device_id == "IOT-TEMP-001" and event_value is None:
+            event_value = estimated_value
 
         devices[device_id] = {
             "device_id": device_id,
             "name": name,
-            "online": event is not None,
+            "online": True,
             "status": (
-                event.get("status", "unknown")
-                if event else "waiting_for_data"
+                event.get("status") or DEFAULT_DEVICE_STATES[device_id]
+                if event else DEFAULT_DEVICE_STATES[device_id]
             ),
-            "value": (
-                get_event_value(event)
-                if event else None
-            ),
+            "value": event_value if event else estimated_value,
             "timestamp": (
                 event.get("timestamp")
                 or event.get("received_at")
                 or event.get("created_at")
-                if event else None
+                if event else datetime.now().isoformat()
             ),
-            "simulated": (
-                event.get("simulated", False)
-                if event else False
+            "simulated": simulated,
+            "has_live_event": bool(
+                event and not event.get("simulated", False)
             ),
             "latest_event": event,
             "security_status": "normal"
@@ -165,9 +212,147 @@ def get_latest_device_states(events):
     return devices
 
 
-@app.route("/")
-def dashboard():
-    return render_template("dashboard.html")
+def get_device_addresses(device_id, event):
+    addresses = set()
+    event = event or {}
+
+    for key in (
+        "ip", "ip_address", "address", "local_ip",
+        "private_ip", "network_ip"
+    ):
+        value = event.get(key)
+        if value:
+            addresses.add(str(value).strip())
+
+    configured = DEVICE_IPS.get(device_id, [])
+    if isinstance(configured, str):
+        configured = [configured]
+
+    if isinstance(configured, list):
+        addresses.update(
+            str(value).strip()
+            for value in configured
+            if value
+        )
+
+    return addresses
+
+
+def link_incidents_to_devices(incidents, devices):
+    """Attach known device IDs/names to alerts using explicit target data or IPs."""
+    linked = {device_id: [] for device_id in devices}
+
+    for incident in incidents:
+        try:
+            evidence = json.loads(incident.get("evidence") or "{}")
+        except (json.JSONDecodeError, TypeError):
+            evidence = {}
+
+        if not isinstance(evidence, dict):
+            evidence = {}
+
+        target_ids = {
+            str(value).strip()
+            for value in (
+                incident.get("device_id"),
+                evidence.get("target_device_id"),
+                evidence.get("affected_device_id"),
+                evidence.get("device_id")
+            )
+            if value
+        }
+        target_names = {
+            str(value).strip().casefold()
+            for value in (
+                incident.get("device_name"),
+                evidence.get("target_device_name"),
+                evidence.get("device_name")
+            )
+            if value and str(value).strip().casefold() != "unknown device"
+        }
+        target_ips = {
+            str(value).strip()
+            for value in (
+                incident.get("destination_ip"),
+                evidence.get("destination_ip"),
+                evidence.get("dest_ip"),
+                evidence.get("target_ip"),
+                evidence.get("device_ip")
+            )
+            if value and str(value).strip().casefold() != "unknown"
+        }
+
+        for device_id, device in devices.items():
+            latest_event = device.get("latest_event") or {}
+            addresses = get_device_addresses(device_id, latest_event)
+            matches = (
+                device_id in target_ids
+                or device["name"].casefold() in target_names
+                or bool(addresses.intersection(target_ips))
+            )
+            if matches:
+                incident["device_id"] = device_id
+                incident["device_name"] = device["name"]
+                linked[device_id].append(incident)
+
+    return linked
+
+
+def get_source_signature():
+    paths = [
+        IOT_LOG,
+        os.environ.get("SURICATA_EVE_FILE", "/var/log/suricata/eve.json"),
+        os.path.join(
+            os.environ.get("ZEEK_LOG_DIR", "/opt/zeek/logs/current"),
+            "conn.log"
+        ),
+        os.path.join(
+            os.environ.get("ZEEK_LOG_DIR", "/opt/zeek/logs/current"),
+            "notice.log"
+        ),
+        os.path.join(
+            os.environ.get("ZEEK_LOG_DIR", "/opt/zeek/logs/current"),
+            "http.log"
+        )
+    ]
+    signature = []
+
+    for path in paths:
+        try:
+            stat = os.stat(path)
+            signature.append((stat.st_mtime_ns, stat.st_size))
+        except OSError:
+            signature.append(None)
+
+    return tuple(signature)
+
+
+def load_incidents_if_sources_changed(suricata_alerts, zeek_data, events):
+    global _last_incident_source_signature
+    signature = get_source_signature()
+
+    with _incident_lock:
+        if signature != _last_incident_source_signature:
+            process_security_events(suricata_alerts, zeek_data, events)
+            _last_incident_source_signature = signature
+
+        return get_incidents()
+
+
+@app.route("/", defaults={"page": "overview"})
+@app.route("/<page>")
+def dashboard(page):
+    if page not in PAGES:
+        from flask import abort
+        abort(404)
+
+    title, description = PAGES[page]
+    return render_template(
+        "dashboard.html",
+        page=page,
+        page_title=title,
+        page_description=description
+    )
 
 
 @app.route("/api/status")
@@ -188,6 +373,10 @@ def api_status():
                 latest_event = event
                 break
 
+    temperature_simulated = devices["IOT-TEMP-001"]["simulated"]
+    if temperature is None:
+        temperature = devices["IOT-TEMP-001"]["value"]
+
     try:
         suricata_alerts = get_suricata_alerts()
     except Exception as error:
@@ -207,7 +396,7 @@ def api_status():
 
     try:
         # Pass IoT events into the incident engine as well.
-        incidents = process_security_events(
+        incidents = load_incidents_if_sources_changed(
             suricata_alerts,
             zeek_data,
             events
@@ -215,6 +404,23 @@ def api_status():
     except Exception as error:
         print("Incident engine error:", error)
         incidents = []
+
+    linked_incidents = link_incidents_to_devices(incidents, devices)
+    for device_id, device in devices.items():
+        related_incident = next((
+            incident for incident in linked_incidents[device_id]
+            if incident.get("status") != "resolved"
+            and str(incident.get("severity", "")).lower()
+                in {"critical", "high", "medium", "low"}
+            and not str(incident.get("attack_type", "")).lower().startswith(
+                "simulated security test"
+            )
+            and incident.get("attack_type") != "Zeek traffic capture warning"
+        ), None)
+        device["security_status"] = (
+            "attack" if related_incident else "normal"
+        )
+        device["security_incident"] = related_incident
 
     open_incidents = [
         incident for incident in incidents
@@ -247,7 +453,8 @@ def api_status():
 
     normal_count = sum(
         1 for device in devices.values()
-        if device["online"] and device["status"] in [
+        if device["security_status"] != "attack"
+        and device["online"] and device["status"] in [
             "locked",
             "active",
             "no_movement",
@@ -264,8 +471,18 @@ def api_status():
         "alert_count": len(suricata_alerts),
         "critical_count": incident_counts["critical"],
         "temperature": temperature,
+        "temperature_simulated": temperature_simulated,
         "latest_event": latest_event,
         "devices": devices,
+        "source_status": {
+            "iot": (
+                f"IoT event log connected: {IOT_LOG}"
+                if os.path.isfile(IOT_LOG)
+                else f"IoT event log not found: {IOT_LOG}"
+            ),
+            "suricata": get_suricata_feed_status(),
+            "zeek": zeek_data.get("feed_status", "Zeek feed unavailable")
+        },
         "recent_events": get_recent_events(events),
         "security_alerts": suricata_alerts,
         "zeek": zeek_data,
@@ -319,5 +536,6 @@ if __name__ == "__main__":
     app.run(
         host="0.0.0.0",
         port=5000,
-        debug=False
+        debug=False,
+        threaded=True
     )

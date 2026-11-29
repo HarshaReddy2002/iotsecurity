@@ -2,7 +2,15 @@
 import json
 import os
 
-EVE_FILE = "/var/log/suricata/eve.json"
+EVE_FILE = os.environ.get("SURICATA_EVE_FILE", "/var/log/suricata/eve.json")
+
+
+def get_feed_status():
+    if not os.path.isfile(EVE_FILE):
+        return f"Suricata EVE log not found: {EVE_FILE}"
+    if not os.access(EVE_FILE, os.R_OK):
+        return f"Suricata EVE log is not readable: {EVE_FILE}"
+    return f"Suricata EVE log connected: {EVE_FILE}"
 
 
 def read_last_lines(path, max_lines=5000):
@@ -21,6 +29,8 @@ def read_last_lines(path, max_lines=5000):
 
         return data.splitlines()[-max_lines:]
 
+    except FileNotFoundError:
+        return []
     except OSError as error:
         print(f"Log read error ({path}): {error}")
         return []
@@ -29,7 +39,7 @@ def read_last_lines(path, max_lines=5000):
 def get_suricata_alerts(limit=20):
     alerts = []
 
-    for line in read_last_lines(EVE_FILE):
+    for line in read_last_lines(EVE_FILE, max_lines=1500):
         try:
             event = json.loads(line)
 

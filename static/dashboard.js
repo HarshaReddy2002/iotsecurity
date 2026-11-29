@@ -1,5 +1,11 @@
 
+let dashboardUpdateInFlight = false;
+const dashboardRefreshDelay = 2000;
+
 async function updateDashboard() {
+    if (dashboardUpdateInFlight) return;
+    dashboardUpdateInFlight = true;
+
     try {
         const response = await fetch("/api/status", {
             cache: "no-store"
@@ -17,6 +23,25 @@ async function updateDashboard() {
             if (element) {
                 element.textContent = value ?? 0;
             }
+        };
+
+        const setFeedStatus = (id, message) => {
+            const element = document.getElementById(id);
+            if (!element) return;
+
+            const detail = String(message || "Feed status unavailable");
+            element.title = detail;
+            element.classList.toggle(
+                "feed-error",
+                /not found|not readable|unavailable/i.test(detail)
+            );
+            element.textContent = /not found/i.test(detail)
+                ? "Log not found"
+                : /not readable/i.test(detail)
+                    ? "No read access"
+                    : /unavailable/i.test(detail)
+                        ? "Feed unavailable"
+                        : "Log connected";
         };
 
         const formatTime = value => {
@@ -45,6 +70,10 @@ async function updateDashboard() {
         // INCIDENT STATISTICS
         const incidents = data.incidents || [];
         const counts = data.incident_counts || {};
+        const sources = data.source_status || {};
+        setFeedStatus("suricata-feed-status", sources.suricata);
+        setFeedStatus("zeek-feed-status", sources.zeek);
+        setFeedStatus("iot-feed-status", sources.iot);
 
         setText(
             "incident-count",
@@ -65,22 +94,64 @@ async function updateDashboard() {
 
         setText(
             "incident-total",
-            incidents.length + " INCIDENTS"
+            incidents.length + (incidents.length === 1 ? " message" : " messages")
         );
 
         // TEMPERATURE
         const temperature = document.getElementById("temperature");
 
         if (temperature) {
-            temperature.textContent =
-                data.temperature !== null &&
+            temperature.textContent = data.temperature !== null &&
                 data.temperature !== undefined
-                    ? Number(data.temperature).toFixed(2) + " °C"
-                    : "Waiting for data";
+                ? Number(data.temperature).toFixed(1)
+                : "--";
+
+        }
+        const temperatureNote = document.getElementById("temperature-note");
+        if (temperatureNote) {
+            temperatureNote.textContent = data.temperature_simulated
+                ? "Estimated temperature while waiting for a sensor update"
+                : "Live reading from the sensor";
+        }
+
+        const temperatureValue = Number(data.temperature);
+        const temperatureState = document.getElementById("temperature-state");
+        const comfortPill = document.querySelector(".comfort-pill");
+        const temperatureScale = document.getElementById("temperature-scale-fill");
+        if (Number.isFinite(temperatureValue)) {
+            const comfortLabel = temperatureValue < 18
+                ? "A little cool"
+                : temperatureValue > 26 ? "A little warm" : "Comfortable range";
+            if (temperatureState) temperatureState.textContent = comfortLabel;
+            if (comfortPill) {
+                comfortPill.textContent = temperatureValue < 18
+                    ? "COOL"
+                    : temperatureValue > 26 ? "WARM" : "COMFORT";
+                comfortPill.classList.toggle("comfort-cool", temperatureValue < 18);
+                comfortPill.classList.toggle("comfort-warm", temperatureValue > 26);
+            }
+            if (temperatureScale) {
+                const position = Math.max(0, Math.min(100, (temperatureValue - 10) * 3.5));
+                temperatureScale.style.width = `${position}%`;
+            }
         }
 
         // DEVICE STATUS
         const devices = data.devices || {};
+        const deviceCount = Object.keys(devices).length;
+
+        setText(
+            "device-summary",
+            `${deviceCount} of ${deviceCount} devices online`
+        );
+        setText(
+            "hero-mode",
+            "Status and alerts refresh every 2 seconds"
+        );
+        setText(
+            "monitor-label",
+            "Continuous monitoring"
+        );
 
         const deviceElements = {
             "IOT-DOOR-001": "door-status",
@@ -89,6 +160,14 @@ async function updateDashboard() {
             "IOT-TEMP-001": "temperature-status",
             "IOT-SMOKE-001": "smoke-status",
             "IOT-HELP-001": "emergency-status"
+        };
+
+        const deviceStateElements = {
+            "IOT-DOOR-001": "door-reading",
+            "IOT-CCTV-001": "cctv-reading",
+            "IOT-MOTION-001": "motion-reading",
+            "IOT-SMOKE-001": "smoke-reading",
+            "IOT-HELP-001": "emergency-reading"
         };
 
         const deviceCards = {
@@ -106,6 +185,11 @@ async function updateDashboard() {
                 const element = document.getElementById(elementId);
                 if (!element) return;
 
+                const stateElementId = deviceStateElements[deviceId];
+                const stateElement = stateElementId
+                    ? document.getElementById(stateElementId)
+                    : null;
+
                 const device = devices[deviceId];
                 const card = document.getElementById(
                     deviceCards[deviceId]
@@ -116,14 +200,32 @@ async function updateDashboard() {
                 if (card) {
                     card.classList.remove(
                         "security-warning",
-                        "security-danger",
+                        "attack-danger",
+                        "device-warning",
                         "offline"
                     );
+                }
+
+                if (device && device.security_status === "attack") {
+                    element.textContent = "Alert detected";
+                    element.classList.add("attack");
+                    if (stateElement) {
+                        stateElement.textContent = "Open the Message Centre for guidance";
+                    }
+
+                    if (card) {
+                        card.classList.add("attack-danger");
+                    }
+
+                    return;
                 }
 
                 if (!device || !device.online) {
                     element.textContent = "Offline";
                     element.classList.add("offline");
+                    if (stateElement) {
+                        stateElement.textContent = "No recent sensor update";
+                    }
 
                     if (card) {
                         card.classList.add("offline");
@@ -136,12 +238,11 @@ async function updateDashboard() {
                     device.status || "unknown"
                 );
 
-                element.textContent = status
-                    .replaceAll("_", " ")
-                    .toUpperCase();
-
-                if (device.simulated) {
-                    element.textContent += " (SIMULATED)";
+                element.textContent = "Online";
+                if (stateElement) {
+                    stateElement.textContent = device.has_live_event
+                        ? status.replaceAll("_", " ").replace(/\b\w/g, letter => letter.toUpperCase())
+                        : "Waiting for sensor update";
                 }
 
                 const unsafeStates = [
@@ -154,15 +255,19 @@ async function updateDashboard() {
                     "critical"
                 ];
 
-                if (unsafeStates.includes(status.toLowerCase())) {
+                if (!device.has_live_event) {
+                    element.classList.add("pending");
+                } else if (unsafeStates.includes(status.toLowerCase())) {
                     element.classList.add("warning");
+                    element.textContent = "Needs attention";
+                    if (card) card.classList.add("device-warning");
                 } else {
                     element.classList.add("online");
                 }
             }
         );
 
-        // SECURITY MESSAGE CENTRE
+        // SECURITY MESSAGE CENTRE — plain-language incident guidance
         const incidentContainer =
             document.getElementById("incident-list");
 
@@ -174,192 +279,227 @@ async function updateDashboard() {
 
                 empty.className = "security-empty";
                 empty.textContent =
-                    "No security incidents currently recorded.";
+                    "You’re all clear. There are no security messages to review.";
 
                 incidentContainer.appendChild(empty);
 
             } else {
+                const getIncidentGuide = incident => {
+                    const type = String(incident.attack_type || "")
+                        .toLowerCase();
+
+                    if (/brute.?force|credential theft|password/.test(type)) {
+                        return {
+                            title: "Repeated sign-in attempts",
+                            explanation: "Someone or something tried many password combinations. This alert does not confirm that an account was accessed.",
+                            steps: [
+                                "If you do not recognise this activity, change the affected password from a trusted device.",
+                                "Turn on two-step verification and use a different password for each account.",
+                                "Review recent sign-ins and sign out any device you do not recognise."
+                            ]
+                        };
+                    }
+
+                    if (/ransomware/.test(type)) {
+                        return {
+                            title: "Possible file-locking attack",
+                            explanation: "This type of attack can lock files and spread to other devices. Treat the alert as urgent.",
+                            steps: [
+                                "Disconnect the affected device from Wi-Fi or its network cable to limit spread.",
+                                "Do not connect backup drives or pay a demand. Avoid deleting files or trying random fixes.",
+                                "Contact your device provider or a trusted computer support professional."
+                            ]
+                        };
+                    }
+
+                    if (/malware|trojan|backdoor|shellcode/.test(type)) {
+                        return {
+                            title: "Possible harmful software",
+                            explanation: "A warning suggests unwanted software may be present. The alert alone does not prove the device is infected.",
+                            steps: [
+                                "Disconnect the affected device from the internet if it is behaving unusually.",
+                                "Do not use it to access email, banking, or other important accounts.",
+                                "Run a trusted security scan or contact the device maker for help. Change important passwords from another device."
+                            ]
+                        };
+                    }
+
+                    if (/port scan|network scan|syn scan/.test(type)) {
+                        return {
+                            title: "Someone checked your network for open connections",
+                            explanation: "A scan can be a search for reachable devices. It does not by itself mean anyone got into them.",
+                            steps: [
+                                "Make sure your router and smart devices have the latest updates.",
+                                "Turn off remote access and services you do not use.",
+                                "If this keeps happening or a device behaves strangely, contact your internet provider or device support."
+                            ]
+                        };
+                    }
+
+                    if (/ddos|dos attack|denial.of.service/.test(type)) {
+                        return {
+                            title: "A service may be receiving too much traffic",
+                            explanation: "This can make your internet or a smart device slow or temporarily unavailable.",
+                            steps: [
+                                "Check whether more than one device is affected and whether your internet provider reports an outage.",
+                                "Update your router and smart devices when they are stable.",
+                                "If the disruption continues, contact your internet provider and share this alert."
+                            ]
+                        };
+                    }
+
+                    if (/sql injection/.test(type)) {
+                        return {
+                            title: "A web service received suspicious input",
+                            explanation: "The alert may indicate an attempt to make a website or device mishandle data. It does not confirm that the attempt worked.",
+                            steps: [
+                                "Do not enter payment or personal details into the affected service until it is checked.",
+                                "Install updates for the device or app that provides the service.",
+                                "Contact the service provider if you see errors, unexpected changes, or repeated alerts."
+                            ]
+                        };
+                    }
+
+                    if (/path traversal|directory traversal/.test(type)) {
+                        return {
+                            title: "A web request tried to reach a private file",
+                            explanation: "The alert may be a request to look beyond a normal web page. It does not mean a file was reached or changed.",
+                            steps: [
+                                "Do not follow unfamiliar links or download files from the affected service.",
+                                "Install updates for the website, app, or device that received the request.",
+                                "If private files or settings appear to have changed, disconnect the service and contact its provider."
+                            ]
+                        };
+                    }
+
+                    if (/dns tunneling|suspicious dns/.test(type)) {
+                        return {
+                            title: "A device made an unusual internet request",
+                            explanation: "Some harmful software uses unusual requests to communicate. This alert needs checking and is not proof of a breach.",
+                            steps: [
+                                "Avoid opening unfamiliar links or installing anything prompted by the device.",
+                                "Update the device and its companion app using the official provider.",
+                                "If the alert returns, contact your internet or device provider."
+                            ]
+                        };
+                    }
+
+                    if (/data exfiltration|exfiltration/.test(type)) {
+                        return {
+                            title: "Unusual data may have left a device",
+                            explanation: "The alert suggests a device may have sent more information than expected. It needs review to confirm what happened.",
+                            steps: [
+                                "Disconnect the device from the internet if you do not recognise the activity.",
+                                "From a different trusted device, change passwords for accounts used by it.",
+                                "Contact the device maker or your internet provider for help checking the device."
+                            ]
+                        };
+                    }
+
+                    if (/arp spoof|mitm|man.in.the.middle/.test(type)) {
+                        return {
+                            title: "A device may be impersonating another on your Wi-Fi",
+                            explanation: "This can put information sent over the local network at risk. The alert does not tell us whether data was read.",
+                            steps: [
+                                "Avoid banking or entering passwords on this Wi-Fi until it has been checked.",
+                                "Update your router and change its Wi-Fi password from a trusted device.",
+                                "Reconnect only your own devices and contact your internet provider if the alert returns."
+                            ]
+                        };
+                    }
+
+                    if (/unauthorized access|exploit attempt|remote code execution/.test(type)) {
+                        return {
+                            title: "An attempt was made to access a device",
+                            explanation: "A security rule noticed activity that may be trying to use a weakness. The alert does not confirm that access succeeded.",
+                            steps: [
+                                "Install available updates for the device and your router.",
+                                "Turn off remote access if you do not need it and review any recent account sign-ins.",
+                                "If the device changes settings or behaves unexpectedly, disconnect it and contact its provider."
+                            ]
+                        };
+                    }
+
+                    return {
+                        title: "Unusual activity was detected",
+                        explanation: "A security alert noticed activity that may need attention. Some alerts are harmless, so this is not proof that a device was breached.",
+                        steps: [
+                            "Check whether the device or account was being used at this time.",
+                            "Install updates from the official device or app provider.",
+                            "If you do not recognise the activity or it happens again, contact device support."
+                        ]
+                    };
+                };
+
                 incidents.forEach(incident => {
+                    const severity = safeSeverity(incident.severity);
+                    const guide = getIncidentGuide(incident);
+                    const card = document.createElement("article");
+                    card.className = `friendly-incident severity-${severity}`;
 
-                    const severity = safeSeverity(
-                        incident.severity
-                    );
+                    const header = document.createElement("div");
+                    header.className = "friendly-incident-header";
 
-                    const card = document.createElement("div");
-
-                    card.className =
-                        "incident-card severity-" + severity;
-
-                    const borderColor =
-                        severity === "critical" ||
-                        severity === "high"
-                            ? "#e34b4b"
-                            : severity === "medium"
-                                ? "#e99b25"
-                                : "#5687d8";
-
-                    card.style.cssText = `
-                        background:#172a40;
-                        border:1px solid #29445f;
-                        border-left:5px solid ${borderColor};
-                        border-radius:10px;
-                        padding:20px;
-                        margin-bottom:15px;
-                        color:#ffffff;
-                    `;
-
-                    // INCIDENT TITLE
+                    const headingGroup = document.createElement("div");
                     const heading = document.createElement("h3");
+                    heading.textContent = guide.title;
+                    const detected = document.createElement("p");
+                    detected.className = "incident-detected";
+                    detected.textContent = `Detected ${formatTime(incident.timestamp)}`;
+                    headingGroup.append(heading, detected);
 
-                    heading.textContent =
-                        incident.attack_type || "Security incident";
-
-                    heading.style.marginBottom = "12px";
-
-                    // SEVERITY BADGE
                     const badge = document.createElement("span");
+                    badge.className = `incident-priority priority-${severity}`;
+                    badge.textContent = severity === "critical" || severity === "high"
+                        ? "Urgent"
+                        : severity === "medium" ? "Please review" : "For your information";
+                    header.append(headingGroup, badge);
 
-                    badge.textContent = severity.toUpperCase();
+                    const explanation = document.createElement("p");
+                    explanation.className = "incident-explanation";
+                    explanation.textContent = guide.explanation;
 
-                    const badgeColor =
-                        severity === "critical" ||
-                        severity === "high"
-                            ? "#6b252b"
-                            : severity === "medium"
-                                ? "#654719"
-                                : "#243e65";
+                    const affected = document.createElement("p");
+                    affected.className = "incident-affected";
+                    const deviceName = incident.device_name &&
+                        incident.device_name !== "Unknown device"
+                        ? incident.device_name
+                        : "Your smart home network";
+                    affected.textContent = `Affected area: ${deviceName}`;
 
-                    badge.style.cssText = `
-                        display:inline-block;
-                        padding:6px 12px;
-                        border-radius:20px;
-                        font-size:11px;
-                        font-weight:bold;
-                        margin-bottom:12px;
-                        background:${badgeColor};
-                        color:white;
-                    `;
-
-                    // INCIDENT DETAILS
-                    const details = document.createElement("div");
-
-                    details.style.cssText = `
-                        font-size:12px;
-                        line-height:1.9;
-                        color:#b8cce5;
-                    `;
-
-                    const fields = [
-                        "Source IP: " +
-                            (incident.source_ip || "Unknown"),
-
-                        "Destination IP: " +
-                            (incident.destination_ip || "Unknown"),
-
-                        "Affected device: " +
-                            (incident.device_name || "Unknown device"),
-
-                        "First detected: " +
-                            formatTime(incident.timestamp),
-
-                        "Last detected: " +
-                            formatTime(incident.last_seen),
-
-                        "Occurrences: " +
-                            (incident.occurrence_count || 1),
-
-                        "Status: " +
-                            (incident.status || "open").toUpperCase()
-                    ];
-
-                    fields.forEach(value => {
-                        const line = document.createElement("p");
-                        line.textContent = value;
-                        details.appendChild(line);
+                    const stepsTitle = document.createElement("h4");
+                    stepsTitle.textContent = "What you can do";
+                    const steps = document.createElement("ol");
+                    steps.className = "incident-steps";
+                    guide.steps.forEach(step => {
+                        const item = document.createElement("li");
+                        item.textContent = step;
+                        steps.appendChild(item);
                     });
 
-                    // EVIDENCE
-                    const evidence = document.createElement("p");
+                    const content = document.createElement("div");
+                    content.className = "incident-guidance";
+                    content.append(stepsTitle, steps);
 
-                    evidence.textContent =
-                        "Evidence: " +
-                        (incident.evidence || "No additional evidence");
+                    const footer = document.createElement("div");
+                    footer.className = "friendly-incident-footer";
+                    const statusText = document.createElement("span");
+                    statusText.className = "incident-progress";
+                    statusText.textContent = incident.status === "resolved"
+                        ? "Marked as resolved"
+                        : incident.status === "acknowledged"
+                            ? "You’ve marked this for review"
+                            : "Needs your attention";
+                    footer.appendChild(statusText);
 
-                    evidence.style.cssText = `
-                        font-size:11px;
-                        color:#9fb3cc;
-                        margin-top:10px;
-                        overflow-wrap:anywhere;
-                    `;
-
-                    // RECOMMENDED ACTION
-                    const recommendation =
-                        document.createElement("div");
-
-                    recommendation.style.cssText = `
-                        background:#203852;
-                        padding:13px;
-                        border-radius:8px;
-                        margin-top:13px;
-                        font-size:12px;
-                        line-height:1.7;
-                        color:#dce9f8;
-                    `;
-
-                    const recommendationTitle =
-                        document.createElement("strong");
-
-                    recommendationTitle.textContent =
-                        "Recommended action";
-
-                    recommendationTitle.style.display = "block";
-                    recommendationTitle.style.marginBottom = "6px";
-
-                    const recommendationText =
-                        document.createElement("p");
-
-                    recommendationText.textContent =
-                        incident.recommendation ||
-                        "Investigate this incident and verify the activity.";
-
-                    recommendation.append(
-                        recommendationTitle,
-                        recommendationText
-                    );
-
-                    // INCIDENT ACTION BUTTONS
-                    const actions = document.createElement("div");
-
-                    actions.style.cssText = `
-                        display:flex;
-                        gap:10px;
-                        flex-wrap:wrap;
-                        margin-top:15px;
-                    `;
-
-                    const createActionButton = (
-                        label,
-                        newStatus,
-                        background
-                    ) => {
+                    const createActionButton = (label, newStatus, extraClass) => {
                         const button = document.createElement("button");
-
                         button.type = "button";
+                        button.className = `incident-action ${extraClass}`;
                         button.textContent = label;
-
-                        button.style.cssText = `
-                            padding:9px 14px;
-                            border:0;
-                            border-radius:6px;
-                            background:${background};
-                            color:white;
-                            cursor:pointer;
-                            font-size:11px;
-                        `;
-
                         button.addEventListener("click", async () => {
                             button.disabled = true;
-                            button.textContent = "Updating...";
+                            button.textContent = "Saving…";
 
                             try {
                                 const result = await fetch(
@@ -379,10 +519,7 @@ async function updateDashboard() {
 
                                 if (!result.ok ||
                                     !responseData.success) {
-                                    throw new Error(
-                                        responseData.error ||
-                                        "Unable to update incident"
-                                    );
+                                    throw new Error(responseData.error || "Unable to save this change");
                                 }
 
                                 await updateDashboard();
@@ -393,46 +530,21 @@ async function updateDashboard() {
                                 button.disabled = false;
                                 button.textContent = label;
 
-                                alert(
-                                    "Could not update incident: " +
-                                    error.message
-                                );
+                                alert("Could not save this change: " + error.message);
                             }
                         });
-
                         return button;
                     };
 
                     if (incident.status === "open") {
-                        actions.appendChild(
-                            createActionButton(
-                                "Acknowledge",
-                                "acknowledged",
-                                "#bd8427"
-                            )
-                        );
+                        footer.appendChild(createActionButton("Mark as seen", "acknowledged", "button-secondary"));
                     }
 
                     if (incident.status !== "resolved") {
-                        actions.appendChild(
-                            createActionButton(
-                                "Resolve Incident",
-                                "resolved",
-                                "#16845b"
-                            )
-                        );
+                        footer.appendChild(createActionButton("Mark as resolved", "resolved", "button-primary"));
                     }
 
-                    // BUILD INCIDENT CARD
-                    card.append(
-                        heading,
-                        badge,
-                        details,
-                        evidence,
-                        recommendation,
-                        actions
-                    );
-
+                    card.append(header, explanation, affected, content, footer);
                     incidentContainer.appendChild(card);
                 });
             }
@@ -522,6 +634,68 @@ async function updateDashboard() {
             "zeek-http-count",
             zeek.http_event_count
         );
+
+        const connectionTable = document.getElementById("connection-table");
+        if (connectionTable) {
+            connectionTable.replaceChildren();
+            const connections = zeek.connections || [];
+            if (connections.length === 0) {
+                const row = document.createElement("tr");
+                const cell = document.createElement("td");
+                cell.colSpan = 7;
+                cell.textContent = "No recent Zeek connections were found.";
+                row.appendChild(cell);
+                connectionTable.appendChild(row);
+            } else {
+                connections.forEach(connection => {
+                    const row = document.createElement("tr");
+                    [
+                        formatTime(connection.timestamp),
+                        connection.source_ip || "Unknown",
+                        connection.destination_ip || "Unknown",
+                        connection.destination_port || "-",
+                        connection.protocol || "Unknown",
+                        connection.service || "Unknown",
+                        connection.state || "Unknown"
+                    ].forEach(value => {
+                        const cell = document.createElement("td");
+                        cell.textContent = String(value);
+                        row.appendChild(cell);
+                    });
+                    connectionTable.appendChild(row);
+                });
+            }
+        }
+
+        const noticeContainer = document.getElementById("zeek-notices");
+        if (noticeContainer) {
+            noticeContainer.replaceChildren();
+            const notices = zeek.notices || [];
+            if (notices.length === 0) {
+                const empty = document.createElement("div");
+                empty.className = "security-empty";
+                empty.textContent = "No recent Zeek notices were found.";
+                noticeContainer.appendChild(empty);
+            } else {
+                notices.forEach(notice => {
+                    const card = document.createElement("div");
+                    card.className = "security-alert";
+                    const detail = document.createElement("div");
+                    const title = document.createElement("strong");
+                    title.textContent = notice.note || notice.msg || "Network notice";
+                    const message = document.createElement("p");
+                    message.textContent = notice.msg || notice.sub || "Review this network notice.";
+                    const timestamp = document.createElement("small");
+                    const time = Number(notice.ts);
+                    timestamp.textContent = "Time: " + formatTime(
+                        Number.isFinite(time) ? new Date(time * 1000).toISOString() : notice.ts
+                    );
+                    detail.append(title, message, timestamp);
+                    card.appendChild(detail);
+                    noticeContainer.appendChild(card);
+                });
+            }
+        }
 
         // RECENT IOT EVENTS
         const eventTable =
@@ -617,12 +791,20 @@ async function updateDashboard() {
             lastUpdated.textContent =
                 "Unable to retrieve dashboard data.";
         }
+    } finally {
+        dashboardUpdateInFlight = false;
+        if (!document.hidden) {
+            window.setTimeout(updateDashboard, dashboardRefreshDelay);
+        }
     }
 }
 
-// INITIAL DASHBOARD LOAD
-updateDashboard();
+document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && !dashboardUpdateInFlight) {
+        updateDashboard();
+    }
+});
 
-// AUTOMATIC REFRESH EVERY FIVE SECONDS
-setInterval(updateDashboard, 5000);
+// Start immediate, then refresh every two seconds while the page is visible.
+updateDashboard();
 

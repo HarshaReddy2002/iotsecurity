@@ -37,7 +37,9 @@ THREAT_RULES = {
         "arp spoof",
         "mitm",
         "unauthorized access",
-        "exploit attempt"
+        "exploit attempt",
+        "path traversal",
+        "directory traversal"
     ]
 }
 
