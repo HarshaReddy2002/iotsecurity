@@ -227,7 +227,18 @@ async function updateDashboard() {
                     );
                 }
 
-                if (device && device.security_status === "attack") {
+                const securityIncidentId = Number(
+                    device && device.security_incident
+                        ? device.security_incident.id
+                        : 0
+                ) || 0;
+                const hasUnreadSecurityAlert = Boolean(
+                    device &&
+                    device.security_status === "attack" &&
+                    securityIncidentId > readThrough
+                );
+
+                if (hasUnreadSecurityAlert) {
                     element.textContent = "Alert detected";
                     element.classList.add("attack");
                     if (stateElement) {

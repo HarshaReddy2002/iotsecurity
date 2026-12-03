@@ -467,16 +467,21 @@ def process_security_events(suricata_alerts, zeek_data, iot_events=None):
     return get_incidents()
 
 
-def get_incidents(limit=100):
+def get_incidents(limit=None):
     initialise_database()
 
+    query = """
+        SELECT *
+        FROM incidents
+        ORDER BY timestamp DESC, id DESC
+    """
+    parameters = ()
+    if limit is not None:
+        query += " LIMIT ?"
+        parameters = (max(0, int(limit)),)
+
     with get_connection() as connection:
-        rows = connection.execute("""
-            SELECT *
-            FROM incidents
-            ORDER BY timestamp DESC, id DESC
-            LIMIT ?
-        """, (limit,)).fetchall()
+        rows = connection.execute(query, parameters).fetchall()
 
     return [dict(row) for row in rows]
 
