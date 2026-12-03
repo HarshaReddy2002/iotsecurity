@@ -105,6 +105,11 @@ button { font: inherit; }
 .device-card.attack-danger .device-icon { border-color: #f0c2c7; background: #ffe6e8; }
 .device-card.device-warning { border-color: #ebd5b5; }
 .device-card.offline { opacity: .76; }
+.device-card.unread-attack { border-color: #df7d87; background: linear-gradient(145deg, #fff 25%, #fff0f1 100%); box-shadow: 0 0 0 3px #c52b3c12, 0 9px 24px #c52b3c1a; }
+.device-card.unread-attack::before { height: 4px; background: linear-gradient(90deg, #b91f32, #f58a8d); }
+.device-card.unread-attack .device-icon { border-color: #ed969e; background: #ffe5e8; color: #c52b3c; animation: unread-alert-pulse 1.8s ease-in-out infinite; }
+@keyframes unread-alert-pulse { 50% { box-shadow: 0 0 0 6px #c52b3c18; } }
+@media (prefers-reduced-motion: reduce) { .device-card.unread-attack .device-icon { animation: none; } }
 
 .temperature-reading-row { display: flex; align-items: baseline; gap: 5px; margin-top: 15px; }
 .temperature-reading-row strong { color: #26354a; font-size: 30px; line-height: 1; letter-spacing: -.04em; }

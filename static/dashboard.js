@@ -99,11 +99,29 @@ async function updateDashboard() {
             // Continue with a session-only count if browser storage is disabled.
         }
         const isMessageCentre = window.location.pathname.replace(/\/$/, "") === "/incidents";
+        const threatReadKey = "smartcare-threat-read-through";
+        const securityThreats = data.security_threats || [];
+        const threatTimestamp = threat => {
+            const value = Date.parse(threat.timestamp || "");
+            return Number.isFinite(value) ? value : 0;
+        };
+        const latestThreatTimestamp = securityThreats.reduce(
+            (latest, threat) => Math.max(latest, threatTimestamp(threat)),
+            0
+        );
+        let threatReadThrough = 0;
+        try {
+            threatReadThrough = Number(localStorage.getItem(threatReadKey)) || 0;
+        } catch (error) {
+            // Keep the in-page read state when browser storage is unavailable.
+        }
         if (isMessageCentre && !messageCentreOpenedThisPageLoad) {
             messageCentreOpenedThisPageLoad = true;
             readThrough = latestIncidentId;
+            threatReadThrough = latestThreatTimestamp;
             try {
                 localStorage.setItem(messageReadKey, String(readThrough));
+                localStorage.setItem(threatReadKey, String(threatReadThrough));
             } catch (error) {
                 // The open page still shows zero even when storage is unavailable.
             }
@@ -111,6 +129,9 @@ async function updateDashboard() {
         setText(
             "message-count",
             incidents.filter(incident => (Number(incident.id) || 0) > readThrough).length
+        );
+        const unreadThreats = securityThreats.filter(
+            threat => threatTimestamp(threat) > threatReadThrough
         );
 
         setText(
@@ -160,6 +181,13 @@ async function updateDashboard() {
         // DEVICE STATUS
         const devices = data.devices || {};
         const deviceCount = Object.keys(devices).length;
+        const allDeviceIPs = new Set(
+            Object.values(devices).flatMap(device => device.ip_addresses || [])
+        );
+        const hasMappedUnreadThreat = unreadThreats.some(
+            threat => allDeviceIPs.has(threat.destination_ip)
+        );
+        const globalUnreadThreat = unreadThreats.length > 0 && !hasMappedUnreadThreat;
 
         setText(
             "device-summary",
@@ -225,6 +253,31 @@ async function updateDashboard() {
                         "device-warning",
                         "offline"
                     );
+                }
+
+                const deviceIPs = new Set(device ? device.ip_addresses || [] : []);
+                const hasUnreadThreatForDevice = unreadThreats.some(
+                    threat => deviceIPs.has(threat.destination_ip)
+                );
+                if (card) {
+                    card.classList.toggle(
+                        "unread-attack",
+                        hasUnreadThreatForDevice || globalUnreadThreat
+                    );
+                    const icon = card.querySelector(".device-icon");
+                    if (icon) {
+                        const hasUnreadThreat = hasUnreadThreatForDevice || globalUnreadThreat;
+                        icon.setAttribute("role", "img");
+                        icon.setAttribute(
+                            "aria-label",
+                            hasUnreadThreat
+                                ? "New security alert. Open Message Centre to review."
+                                : "Device icon"
+                        );
+                        icon.title = hasUnreadThreat
+                            ? "New security alert. Open Message Centre to review."
+                            : "";
+                    }
                 }
 
                 const securityIncidentId = Number(

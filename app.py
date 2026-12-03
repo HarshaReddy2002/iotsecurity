@@ -23,7 +23,8 @@ from zeek_reader import get_zeek_data
 from security.incident_engine import (
     process_security_events,
     get_incidents,
-    update_incident_status
+    update_incident_status,
+    classify_suricata_alert
 )
 
 app = Flask(__name__)
@@ -476,6 +477,26 @@ def api_status():
         print("Incident engine error:", error)
         incidents = []
 
+    for device_id, device in devices.items():
+        device["ip_addresses"] = sorted(
+            get_device_addresses(device_id, device.get("latest_event"))
+        )
+
+    security_threats = []
+    for alert in suricata_alerts:
+        if not isinstance(alert, dict):
+            continue
+        classification = classify_suricata_alert(alert)
+        if classification["severity"] == "info":
+            continue
+        security_threats.append({
+            "timestamp": alert.get("timestamp"),
+            "source_ip": alert.get("source_ip", "Unknown"),
+            "destination_ip": alert.get("destination_ip", "Unknown"),
+            "signature": alert.get("signature", "Unknown alert"),
+            "severity": classification["severity"]
+        })
+
     linked_incidents = link_incidents_to_devices(incidents, devices)
     for device_id, device in devices.items():
         related_incident = next((
@@ -556,6 +577,7 @@ def api_status():
         },
         "recent_events": get_recent_events(events),
         "security_alerts": suricata_alerts,
+        "security_threats": security_threats,
         "zeek": zeek_data,
         "incidents": incidents,
         "open_incident_count": len(open_incidents),
