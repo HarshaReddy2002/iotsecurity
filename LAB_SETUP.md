@@ -2,6 +2,18 @@
 
 SMARTCARE is intended to run on the Ubuntu monitoring host. Kali should be on an isolated lab network and should only send test traffic to systems you own. The dashboard checks for new data every two seconds.
 
+## Start the Ubuntu project with one command
+
+After the repository, virtual environment and IoT scripts are in place, stop any copies already running in separate terminals, then open one Ubuntu terminal and run:
+
+```bash
+cd ~/iot-lab/smart-house-dashboard && bash start_smartcare.sh
+```
+
+The launcher starts Suricata if needed, then starts the IoT receiver, simulator and dashboard. It keeps the receiver and simulator logs in `~/iot-lab/logs`. Press Ctrl+C in that terminal to stop the dashboard and IoT processes it started. Suricata remains running as a system service.
+
+Open `http://127.0.0.1:5000` on Ubuntu or `http://<ubuntu-lab-ip>:5000` from another computer on the lab network. Sign in with `admin` / `admin`.
+
 ## Run on Ubuntu
 
 From this project directory:

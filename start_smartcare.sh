@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+PROJECT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+LAB_DIR="${HOME}/iot-lab"
+VENV_DIR="${PROJECT_DIR}/venv"
+LOG_DIR="${LAB_DIR}/logs"
+EVE_LOG="/var/log/suricata/eve.json"
+ZEEK_DIR="/opt/zeek/logs/current"
+PIDS=()
+
+cleanup() {
+    trap - EXIT INT TERM
+    echo
+    echo "Stopping SMARTCARE dashboard and IoT processes..."
+    for pid in "${PIDS[@]}"; do
+        kill "${pid}" 2>/dev/null || true
+    done
+    for pid in "${PIDS[@]}"; do
+        wait "${pid}" 2>/dev/null || true
+    done
+}
+
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+for required_file in \
+    "${LAB_DIR}/iot_server.py" \
+    "${LAB_DIR}/iot_device_simulator.py" \
+    "${PROJECT_DIR}/app.py" \
+    "${VENV_DIR}/bin/waitress-serve"; do
+    if [[ ! -f "${required_file}" ]]; then
+        echo "Required file not found: ${required_file}" >&2
+        exit 1
+    fi
+done
+if [[ ! -x "${VENV_DIR}/bin/waitress-serve" ]]; then
+    echo "Waitress is not executable in ${VENV_DIR}. Activate the venv and install the project requirements first." >&2
+    exit 1
+fi
+
+port_is_busy() {
+    python3 - "$1" <<'PY'
+import socket
+import sys
+
+sock = socket.socket()
+try:
+    sock.bind(("0.0.0.0", int(sys.argv[1])))
+except OSError:
+    sys.exit(0)
+finally:
+    sock.close()
+sys.exit(1)
+PY
+}
+
+for port in 8080 5000; do
+    if port_is_busy "${port}"; then
+        echo "Port ${port} is already in use. Stop the old SMARTCARE process before running this launcher." >&2
+        exit 1
+    fi
+done
+
+if ! systemctl is-active --quiet suricata; then
+    echo "Starting Suricata (sudo may ask for your password)..."
+    sudo systemctl start suricata
+fi
+if ! systemctl is-active --quiet suricata; then
+    echo "Suricata did not start. Check: sudo systemctl status suricata" >&2
+    exit 1
+fi
+
+mkdir -p "${LOG_DIR}"
+export IOT_EVENTS_LOG="${LAB_DIR}/iot_events.log"
+export SURICATA_EVE_FILE="${EVE_LOG}"
+export ZEEK_LOG_DIR="${ZEEK_DIR}"
+export PYTHONUNBUFFERED=1
+
+if [[ ! -r "${EVE_LOG}" ]]; then
+    echo "Warning: ${EVE_LOG} is not readable; Suricata alerts may not appear."
+fi
+
+cd "${LAB_DIR}"
+python3 "${LAB_DIR}/iot_server.py" >>"${LOG_DIR}/iot_server.log" 2>&1 &
+IOT_SERVER_PID=$!
+PIDS+=("${IOT_SERVER_PID}")
+
+echo "Waiting for the IoT receiver on port 8080..."
+RECEIVER_READY=0
+for _ in {1..15}; do
+    if ! kill -0 "${IOT_SERVER_PID}" 2>/dev/null; then
+        echo "The IoT receiver stopped. Check ${LOG_DIR}/iot_server.log" >&2
+        exit 1
+    fi
+    if python3 -c 'import socket; s=socket.create_connection(("127.0.0.1", 8080), timeout=1); s.close()' 2>/dev/null; then
+        RECEIVER_READY=1
+        break
+    fi
+    sleep 1
+done
+if [[ "${RECEIVER_READY}" -ne 1 ]]; then
+    echo "The IoT receiver did not open port 8080. Check ${LOG_DIR}/iot_server.log" >&2
+    exit 1
+fi
+
+python3 "${LAB_DIR}/iot_device_simulator.py" >>"${LOG_DIR}/iot_device_simulator.log" 2>&1 &
+PIDS+=("$!")
+
+cd "${PROJECT_DIR}"
+echo "Starting SMARTCARE. Logs: ${LOG_DIR}"
+echo "Dashboard: http://127.0.0.1:5000"
+echo "Sign in with admin / admin"
+echo "Press Ctrl+C to stop the dashboard and IoT processes."
+"${VENV_DIR}/bin/waitress-serve" \
+    --listen=0.0.0.0:5000 \
+    --connection-limit=64 \
+    --channel-timeout=30 \
+    app:app &
+DASHBOARD_PID=$!
+PIDS+=("${DASHBOARD_PID}")
+wait "${DASHBOARD_PID}"
