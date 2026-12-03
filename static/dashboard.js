@@ -133,17 +133,10 @@ async function updateDashboard() {
         const unreadThreats = securityThreats.filter(
             threat => threatTimestamp(threat) > threatReadThrough
         );
-        const unreadAttackIncidents = incidents.filter(incident => {
-            const attackType = String(incident.attack_type || "").toLowerCase();
-            const severity = String(incident.severity || "").toLowerCase();
-            return (
-                (Number(incident.id) || 0) > readThrough &&
-                incident.status !== "resolved" &&
-                ["critical", "high", "medium", "low"].includes(severity) &&
-                !attackType.startsWith("simulated security test") &&
-                attackType !== "zeek traffic capture warning"
-            );
-        });
+        const unreadMessageIncidents = incidents.filter(incident => (
+            (Number(incident.id) || 0) > readThrough &&
+            incident.status !== "resolved"
+        ));
 
         setText(
             "incident-total",
@@ -203,7 +196,7 @@ async function updateDashboard() {
             (Number(device.security_incident && device.security_incident.id) || 0) > readThrough
         ));
         const hasAnyUnreadSecurityAlert =
-            unreadThreats.length > 0 || unreadAttackIncidents.length > 0;
+            unreadThreats.length > 0 || unreadMessageIncidents.length > 0;
         const globalUnreadThreat = hasAnyUnreadSecurityAlert &&
             !hasMappedUnreadThreat && !hasMappedUnreadIncident;
 
