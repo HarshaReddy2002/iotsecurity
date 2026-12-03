@@ -10,7 +10,7 @@ After the repository, virtual environment and IoT scripts are in place, stop any
 cd ~/iot-lab/smart-house-dashboard && bash start_smartcare.sh
 ```
 
-The launcher starts Suricata if needed, then starts the IoT receiver, simulator and dashboard. It keeps the receiver and simulator logs in `~/iot-lab/logs`. Press Ctrl+C in that terminal to stop the dashboard and IoT processes it started. Suricata remains running as a system service.
+The launcher starts Suricata if needed, reuses an IoT receiver or simulator that is already running, and starts any missing process plus the dashboard. It keeps logs for processes it starts in `~/iot-lab/logs`. Press Ctrl+C in that terminal to stop the dashboard and IoT processes it started. Suricata remains running as a system service.
 
 Open `http://127.0.0.1:5000` on Ubuntu or `http://<ubuntu-lab-ip>:5000` from another computer on the lab network. Sign in with `admin` / `admin`.
 
