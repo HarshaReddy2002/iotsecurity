@@ -13,7 +13,7 @@ pip install -r requirements.txt
 export IOT_EVENTS_LOG="$HOME/iot-lab/iot_events.log"
 export SURICATA_EVE_FILE="/var/log/suricata/eve.json"
 export ZEEK_LOG_DIR="/opt/zeek/logs/current"
-waitress-serve --listen=0.0.0.0:5000 app:app
+waitress-serve --listen=0.0.0.0:5000 --connection-limit=64 --channel-timeout=30 app:app
 ```
 
 Open `http://<ubuntu-lab-ip>:5000` from Windows. The account running SMARTCARE needs read access to the Suricata and Zeek logs. Keep port 5000 on the host-only lab network.
