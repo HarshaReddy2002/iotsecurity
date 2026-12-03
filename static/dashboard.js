@@ -133,6 +133,17 @@ async function updateDashboard() {
         const unreadThreats = securityThreats.filter(
             threat => threatTimestamp(threat) > threatReadThrough
         );
+        const unreadAttackIncidents = incidents.filter(incident => {
+            const attackType = String(incident.attack_type || "").toLowerCase();
+            const severity = String(incident.severity || "").toLowerCase();
+            return (
+                (Number(incident.id) || 0) > readThrough &&
+                incident.status !== "resolved" &&
+                ["critical", "high", "medium", "low"].includes(severity) &&
+                !attackType.startsWith("simulated security test") &&
+                attackType !== "zeek traffic capture warning"
+            );
+        });
 
         setText(
             "incident-total",
@@ -187,7 +198,14 @@ async function updateDashboard() {
         const hasMappedUnreadThreat = unreadThreats.some(
             threat => allDeviceIPs.has(threat.destination_ip)
         );
-        const globalUnreadThreat = unreadThreats.length > 0 && !hasMappedUnreadThreat;
+        const hasMappedUnreadIncident = Object.values(devices).some(device => (
+            device.security_status === "attack" &&
+            (Number(device.security_incident && device.security_incident.id) || 0) > readThrough
+        ));
+        const hasAnyUnreadSecurityAlert =
+            unreadThreats.length > 0 || unreadAttackIncidents.length > 0;
+        const globalUnreadThreat = hasAnyUnreadSecurityAlert &&
+            !hasMappedUnreadThreat && !hasMappedUnreadIncident;
 
         setText(
             "device-summary",
