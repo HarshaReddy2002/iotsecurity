@@ -837,6 +837,33 @@ document.addEventListener("visibilitychange", () => {
     }
 });
 
+document.addEventListener("click", event => {
+    const profilePanel = document.getElementById("profile-popover");
+    const profileToggle = event.target.closest("[data-profile-toggle]");
+    if (!profilePanel) return;
+
+    if (profileToggle) {
+        const willOpen = profilePanel.hidden;
+        profilePanel.hidden = !willOpen;
+        profileToggle.setAttribute("aria-expanded", String(willOpen));
+        return;
+    }
+
+    if (!profilePanel.contains(event.target)) {
+        profilePanel.hidden = true;
+        const toggle = document.querySelector("[data-profile-toggle]");
+        if (toggle) toggle.setAttribute("aria-expanded", "false");
+    }
+});
+
+document.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    const profilePanel = document.getElementById("profile-popover");
+    const profileToggle = document.querySelector("[data-profile-toggle]");
+    if (profilePanel) profilePanel.hidden = true;
+    if (profileToggle) profileToggle.setAttribute("aria-expanded", "false");
+});
+
 // Start immediate, then refresh every two seconds while the page is visible.
 updateDashboard();
 

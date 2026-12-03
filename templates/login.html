@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#f3f6fc">
+    <title>Sign in - SMARTCARE</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=7">
+</head>
+<body class="login-page">
+    <main class="login-layout">
+        <section class="login-intro">
+            <a class="brand login-brand" href="{{ url_for('login') }}" aria-label="SMARTCARE sign in">
+                <span class="brand-mark" aria-hidden="true">
+                    <svg viewBox="0 0 40 40"><path d="M20 5 5 13v14l15 8 15-8V13z"/><path d="m12 20 5 5 11-12"/></svg>
+                </span>
+                <span><strong>SMARTCARE</strong><small>Connected home</small></span>
+            </a>
+            <div>
+                <span class="login-eyebrow">CONNECTED HOME SECURITY</span>
+                <h1>Welcome back.</h1>
+                <p>Sign in to review your devices, network activity and security messages.</p>
+            </div>
+            <span class="login-intro-foot"><i class="live-dot"></i> Monitoring dashboard access</span>
+        </section>
+        <section class="login-card" aria-labelledby="login-heading">
+            <div class="login-card-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.3 8.3-8 10-4.7-1.7-8-5-8-10V6z"/><path d="M9 12h6m-3-3v6"/></svg>
+            </div>
+            <p class="section-kicker">ADMINISTRATOR ACCESS</p>
+            <h2 id="login-heading">Sign in</h2>
+            <p class="login-subtitle">Enter your username and password to continue.</p>
+            {% if error %}<p class="login-error" role="alert">{{ error }}</p>{% endif %}
+            <form class="login-form" action="{{ url_for('login') }}" method="post">
+                <label for="username">Username</label>
+                <input id="username" name="username" type="text" autocomplete="username" required autofocus>
+                <label for="password">Password</label>
+                <input id="password" name="password" type="password" autocomplete="current-password" required>
+                <button type="submit">Continue to dashboard <span aria-hidden="true">&rarr;</span></button>
+            </form>
+            <p class="login-help">Administrator sign-in is required to view the dashboard.</p>
+        </section>
+    </main>
+</body>
+</html>

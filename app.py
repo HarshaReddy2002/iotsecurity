@@ -1,10 +1,21 @@
 
-from flask import Flask, render_template, jsonify, request
+from flask import (
+    Flask,
+    render_template,
+    jsonify,
+    request,
+    redirect,
+    url_for,
+    session
+)
+from functools import wraps
 import json
 import math
 import os
+import secrets
 import threading
-from datetime import datetime
+from datetime import datetime, timedelta
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from suricata_reader import get_suricata_alerts, get_feed_status as get_suricata_feed_status
 from zeek_reader import get_zeek_data
@@ -16,6 +27,20 @@ from security.incident_engine import (
 )
 
 app = Flask(__name__)
+app.secret_key = os.environ.get("SMARTCARE_SECRET_KEY") or secrets.token_hex(32)
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    PERMANENT_SESSION_LIFETIME=timedelta(hours=8)
+)
+
+ADMIN_USERNAME = os.environ.get("SMARTCARE_ADMIN_USERNAME", "admin")
+ADMIN_PASSWORD_HASH = os.environ.get("SMARTCARE_ADMIN_PASSWORD_HASH") or generate_password_hash("admin")
+ADMIN_PROFILE = {
+    "name": os.environ.get("SMARTCARE_ADMIN_NAME", "SMARTCARE Administrator"),
+    "phone": os.environ.get("SMARTCARE_ADMIN_PHONE", "+44 7700 900123"),
+    "email": os.environ.get("SMARTCARE_ADMIN_EMAIL", "admin@smartcare.local")
+}
 
 _incident_lock = threading.Lock()
 _last_incident_source_signature = None
@@ -57,6 +82,48 @@ PAGES = {
     "network": ("Network monitoring", "See recent connection and web activity."),
     "events": ("Recent events", "Review the latest readings received from IoT devices.")
 }
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if session.get("authenticated") is not True:
+            if request.path.startswith("/api/"):
+                return jsonify({"error": "Authentication required"}), 401
+            return redirect(url_for("login"))
+        return view(*args, **kwargs)
+
+    return wrapped
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if session.get("authenticated") is True:
+        return redirect(url_for("dashboard"))
+
+    error = None
+    if request.method == "POST":
+        username = request.form.get("username", "").strip()
+        password = request.form.get("password", "")
+        if (
+            username == ADMIN_USERNAME
+            and check_password_hash(ADMIN_PASSWORD_HASH, password)
+        ):
+            session.clear()
+            session.permanent = True
+            session["authenticated"] = True
+            session["username"] = ADMIN_USERNAME
+            return redirect(url_for("dashboard"))
+        error = "Username or password is incorrect."
+
+    return render_template("login.html", error=error)
+
+
+@app.route("/logout", methods=["POST"])
+@login_required
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
 
 
 def read_last_lines(path, max_lines=5000):
@@ -341,6 +408,7 @@ def load_incidents_if_sources_changed(suricata_alerts, zeek_data, events):
 
 @app.route("/", defaults={"page": "overview"})
 @app.route("/<page>")
+@login_required
 def dashboard(page):
     if page not in PAGES:
         from flask import abort
@@ -351,11 +419,14 @@ def dashboard(page):
         "dashboard.html",
         page=page,
         page_title=title,
-        page_description=description
+        page_description=description,
+        profile=ADMIN_PROFILE,
+        admin_username=ADMIN_USERNAME
     )
 
 
 @app.route("/api/status")
+@login_required
 def api_status():
     events = read_iot_events()
     devices = get_latest_device_states(events)
@@ -496,6 +567,7 @@ def api_status():
 
 
 @app.route("/api/security")
+@login_required
 def security_status():
     try:
         return jsonify({
@@ -508,6 +580,7 @@ def security_status():
 
 
 @app.route("/api/incidents")
+@login_required
 def incidents_status():
     return jsonify({
         "incidents": get_incidents()
@@ -515,6 +588,7 @@ def incidents_status():
 
 
 @app.route("/api/incidents/<int:incident_id>/status", methods=["POST"])
+@login_required
 def change_incident_status(incident_id):
     data = request.get_json(silent=True) or {}
     status = data.get("status", "")

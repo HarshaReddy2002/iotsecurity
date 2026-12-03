@@ -18,6 +18,8 @@ waitress-serve --listen=0.0.0.0:5000 --connection-limit=64 --channel-timeout=30 
 
 Open `http://<ubuntu-lab-ip>:5000` from Windows. The account running SMARTCARE needs read access to the Suricata and Zeek logs. Keep port 5000 on the host-only lab network.
 
+The prototype sign-in is `admin` / `admin`. The sidebar profile uses demo contact details by default; set `SMARTCARE_ADMIN_NAME`, `SMARTCARE_ADMIN_PHONE`, and `SMARTCARE_ADMIN_EMAIL` before starting the app to replace them. The profile masks the password after sign-in.
+
 The log paths can be changed with `IOT_EVENTS_LOG`, `SURICATA_EVE_FILE`, and `ZEEK_LOG_DIR`. The dashboard reads a bounded tail of the logs and refreshes without overlapping requests. Feed badges on the Security, Network, and Recent Events pages say whether each configured log is found and readable.
 
 Zeek can write either TSV or JSON. SMARTCARE reads both formats. If you want Zeek's JSON format, add `@load policy/tuning/json-logs` to Zeek's site configuration and restart Zeek; Zeek's own logs otherwise commonly use TSV.

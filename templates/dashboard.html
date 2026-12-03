@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#f3f6fc">
     <title>{{ page_title }} - SMARTCARE</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=6">
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=7">
 </head>
 <body>
 <div class="app-shell">
@@ -27,6 +27,25 @@
             <a href="https://192.168.131.10:5636" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>EveBox investigation</a>
         </nav>
         <div class="sidebar-footer"><span class="live-dot"></span><span><strong>Monitoring active</strong><small>Smart House Prototype</small></span></div>
+        <div class="sidebar-profile">
+            <button class="profile-trigger" type="button" data-profile-toggle aria-expanded="false" aria-controls="profile-popover">
+                <span class="profile-avatar" aria-hidden="true">{{ profile.name[:1]|upper }}</span>
+                <span class="profile-trigger-copy"><strong>{{ profile.name }}</strong><small>Administrator profile</small></span>
+                <svg class="profile-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+            </button>
+            <section class="profile-popover" id="profile-popover" aria-label="Administrator profile" hidden>
+                <h2>{{ profile.name }}</h2>
+                <dl>
+                    <div><dt>Mobile</dt><dd>{{ profile.phone }}</dd></div>
+                    <div><dt>Email</dt><dd>{{ profile.email }}</dd></div>
+                    <div><dt>Username</dt><dd>{{ admin_username }}</dd></div>
+                    <div><dt>Password</dt><dd aria-label="Password hidden">••••••••</dd></div>
+                </dl>
+                <form action="{{ url_for('logout') }}" method="post">
+                    <button class="profile-signout" type="submit">Sign out</button>
+                </form>
+            </section>
+        </div>
     </aside>
 
     <main class="main-content">
@@ -139,6 +158,6 @@
         <footer class="dashboard-footer"><span id="last-updated">Waiting for dashboard data ...</span><span>SMARTCARE | Smart home monitoring</span></footer>
     </main>
 </div>
-<script src="{{ url_for('static', filename='dashboard.js') }}?v=8" defer></script>
+<script src="{{ url_for('static', filename='dashboard.js') }}?v=9" defer></script>
 </body>
 </html>
