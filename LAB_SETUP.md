@@ -18,7 +18,7 @@ After that, start the Ubuntu project from any new terminal with the short comman
 smartcare
 ```
 
-Each launcher run starts the IoT receiver and simulator fresh. It first stops existing processes matching those project scripts and clears any remaining listener on port 8080, then starts the receiver, simulator and dashboard. **Any process listening on port 8080 will be terminated** so the lab receiver can bind that port. Do not use port 8080 for an unrelated service while running SMARTCARE.
+Each launcher run starts the IoT receiver, simulator and dashboard fresh. It first stops existing processes matching the IoT project scripts and clears any remaining listeners on ports 5000 and 8080, then starts the receiver, simulator and dashboard. **Any process listening on port 5000 or 8080 will be terminated** so SMARTCARE can bind those ports. Reserve both ports for this project while running SMARTCARE.
 
 The launcher starts Suricata if needed and checks Zeek with `zeekctl`, deploying it if it is not running. While the launcher stays open, it checks the dashboard, the IoT processes it started, Suricata and Zeek every five seconds and attempts to restart a component if it exits. It keeps logs for processes it starts in `~/iot-lab/logs`. Press Ctrl+C in that terminal to stop the dashboard and IoT processes it started. Suricata and Zeek remain running as monitoring services.
 

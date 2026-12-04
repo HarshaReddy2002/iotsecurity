@@ -52,19 +52,7 @@ if [[ ! -x "${ZEEKCTL}" ]]; then
 fi
 
 port_is_busy() {
-    python3 - "$1" <<'PY'
-import socket
-import sys
-
-sock = socket.socket()
-try:
-    sock.bind(("0.0.0.0", int(sys.argv[1])))
-except OSError:
-    sys.exit(0)
-finally:
-    sock.close()
-sys.exit(1)
-PY
+    ss -H -ltn "sport = :$1" 2>/dev/null | grep -q .
 }
 
 stop_matching_processes() {
@@ -96,66 +84,64 @@ stop_matching_processes() {
     return 1
 }
 
-clear_port_8080() {
+clear_listener_port() {
+    local port="$1"
+    local purpose="$2"
     local pid
     local -a listener_pids=()
 
     mapfile -t listener_pids < <(
-        sudo ss -Hltpn 'sport = :8080' 2>/dev/null \
+        sudo ss -Hltpn "sport = :${port}" 2>/dev/null \
             | grep -oE 'pid=[0-9]+' \
             | cut -d= -f2 \
             | sort -u
     )
     if [[ "${#listener_pids[@]}" -eq 0 ]]; then
-        if port_is_busy 8080; then
-            echo "Port 8080 is occupied, but its listener PID could not be identified. Check: sudo ss -ltnp 'sport = :8080'" >&2
+        if port_is_busy "${port}"; then
+            echo "Port ${port} is occupied, but its listener PID could not be identified. Check: sudo ss -ltnp 'sport = :${port}'" >&2
             return 1
         fi
         return 0
     fi
 
-    echo "Port 8080 is occupied. Stopping its listener(s) before a clean SMARTCARE start:"
-    sudo ss -ltnp 'sport = :8080' || true
+    echo "Port ${port} is occupied. Stopping its listener(s) for a clean ${purpose} start:"
+    sudo ss -ltnp "sport = :${port}" || true
     for pid in "${listener_pids[@]}"; do
         sudo kill -TERM "${pid}" 2>/dev/null || true
     done
 
     for _ in {1..10}; do
-        if ! port_is_busy 8080; then
+        if ! port_is_busy "${port}"; then
             return 0
         fi
         sleep 1
     done
 
     mapfile -t listener_pids < <(
-        sudo ss -Hltpn 'sport = :8080' 2>/dev/null \
+        sudo ss -Hltpn "sport = :${port}" 2>/dev/null \
             | grep -oE 'pid=[0-9]+' \
             | cut -d= -f2 \
             | sort -u
     )
     if [[ "${#listener_pids[@]}" -gt 0 ]]; then
-        echo "Port 8080 did not clear after a graceful stop; forcing its remaining listener(s) to exit." >&2
+        echo "Port ${port} did not clear after a graceful stop; forcing its remaining listener(s) to exit." >&2
         for pid in "${listener_pids[@]}"; do
             sudo kill -KILL "${pid}" 2>/dev/null || true
         done
     fi
 
     for _ in {1..5}; do
-        ! port_is_busy 8080 && return 0
+        ! port_is_busy "${port}" && return 0
         sleep 1
     done
-    echo "Could not free port 8080. Check: sudo ss -ltnp 'sport = :8080'" >&2
+    echo "Could not free port ${port}. Check: sudo ss -ltnp 'sport = :${port}'" >&2
     return 1
 }
 
-if port_is_busy 5000; then
-    echo "Port 5000 is already in use. If SMARTCARE is already running, open http://127.0.0.1:5000; otherwise stop the process using port 5000 and retry." >&2
-    exit 1
-fi
-
 stop_matching_processes '[i]ot_server.py'
 stop_matching_processes '[i]ot_device_simulator.py'
-clear_port_8080
+clear_listener_port 5000 "SMARTCARE dashboard"
+clear_listener_port 8080 "IoT receiver"
 
 if ! systemctl is-active --quiet suricata; then
     echo "Starting Suricata (sudo may ask for your password)..."
