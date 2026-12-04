@@ -12,10 +12,12 @@ PIDS=()
 IOT_SERVER_PID=""
 IOT_SIMULATOR_PID=""
 DASHBOARD_PID=""
-IOT_RECEIVER_ALREADY_RUNNING=0
 
 cleanup() {
     trap - EXIT INT TERM
+    if [[ "${#PIDS[@]}" -eq 0 ]]; then
+        return
+    fi
     echo
     echo "Stopping SMARTCARE dashboard and IoT processes started by this launcher..."
     for pid in "${PIDS[@]}"; do
@@ -65,20 +67,95 @@ sys.exit(1)
 PY
 }
 
+stop_matching_processes() {
+    local pattern="$1"
+    local pid
+    local -a matching_pids=()
+
+    mapfile -t matching_pids < <(pgrep -f "${pattern}" || true)
+    if [[ "${#matching_pids[@]}" -eq 0 ]]; then
+        return 0
+    fi
+
+    echo "Stopping existing project process(es) matching ${pattern}..."
+    for pid in "${matching_pids[@]}"; do
+        kill -TERM "${pid}" 2>/dev/null || true
+    done
+    for _ in {1..10}; do
+        local remaining=0
+        for pid in "${matching_pids[@]}"; do
+            if kill -0 "${pid}" 2>/dev/null; then
+                remaining=1
+            fi
+        done
+        [[ "${remaining}" -eq 0 ]] && return 0
+        sleep 1
+    done
+
+    echo "A project process did not stop after SIGTERM: ${matching_pids[*]}" >&2
+    return 1
+}
+
+clear_port_8080() {
+    local pid
+    local -a listener_pids=()
+
+    mapfile -t listener_pids < <(
+        sudo ss -Hltpn 'sport = :8080' 2>/dev/null \
+            | grep -oE 'pid=[0-9]+' \
+            | cut -d= -f2 \
+            | sort -u
+    )
+    if [[ "${#listener_pids[@]}" -eq 0 ]]; then
+        if port_is_busy 8080; then
+            echo "Port 8080 is occupied, but its listener PID could not be identified. Check: sudo ss -ltnp 'sport = :8080'" >&2
+            return 1
+        fi
+        return 0
+    fi
+
+    echo "Port 8080 is occupied. Stopping its listener(s) before a clean SMARTCARE start:"
+    sudo ss -ltnp 'sport = :8080' || true
+    for pid in "${listener_pids[@]}"; do
+        sudo kill -TERM "${pid}" 2>/dev/null || true
+    done
+
+    for _ in {1..10}; do
+        if ! port_is_busy 8080; then
+            return 0
+        fi
+        sleep 1
+    done
+
+    mapfile -t listener_pids < <(
+        sudo ss -Hltpn 'sport = :8080' 2>/dev/null \
+            | grep -oE 'pid=[0-9]+' \
+            | cut -d= -f2 \
+            | sort -u
+    )
+    if [[ "${#listener_pids[@]}" -gt 0 ]]; then
+        echo "Port 8080 did not clear after a graceful stop; forcing its remaining listener(s) to exit." >&2
+        for pid in "${listener_pids[@]}"; do
+            sudo kill -KILL "${pid}" 2>/dev/null || true
+        done
+    fi
+
+    for _ in {1..5}; do
+        ! port_is_busy 8080 && return 0
+        sleep 1
+    done
+    echo "Could not free port 8080. Check: sudo ss -ltnp 'sport = :8080'" >&2
+    return 1
+}
+
 if port_is_busy 5000; then
     echo "Port 5000 is already in use. If SMARTCARE is already running, open http://127.0.0.1:5000; otherwise stop the process using port 5000 and retry." >&2
     exit 1
 fi
 
-if port_is_busy 8080; then
-    if pgrep -f '[i]ot_server.py' >/dev/null; then
-        IOT_RECEIVER_ALREADY_RUNNING=1
-        echo "IoT receiver is already running on port 8080; reusing it."
-    else
-        echo "Port 8080 is already in use, but iot_server.py was not found. Check the service using that port." >&2
-        exit 1
-    fi
-fi
+stop_matching_processes '[i]ot_server.py'
+stop_matching_processes '[i]ot_device_simulator.py'
+clear_port_8080
 
 if ! systemctl is-active --quiet suricata; then
     echo "Starting Suricata (sudo may ask for your password)..."
@@ -114,37 +191,31 @@ if [[ ! -r "${EVE_LOG}" ]]; then
 fi
 
 cd "${LAB_DIR}"
-if [[ "${IOT_RECEIVER_ALREADY_RUNNING}" -eq 0 ]]; then
-    python3 "${LAB_DIR}/iot_server.py" >>"${LOG_DIR}/iot_server.log" 2>&1 &
-    IOT_SERVER_PID=$!
-    PIDS+=("${IOT_SERVER_PID}")
+python3 "${LAB_DIR}/iot_server.py" >>"${LOG_DIR}/iot_server.log" 2>&1 &
+IOT_SERVER_PID=$!
+PIDS+=("${IOT_SERVER_PID}")
 
-    echo "Waiting for the IoT receiver on port 8080..."
-    RECEIVER_READY=0
-    for _ in {1..15}; do
-        if ! kill -0 "${IOT_SERVER_PID}" 2>/dev/null; then
-            echo "The IoT receiver stopped. Check ${LOG_DIR}/iot_server.log" >&2
-            exit 1
-        fi
-        if python3 -c 'import socket; s=socket.create_connection(("127.0.0.1", 8080), timeout=1); s.close()' 2>/dev/null; then
-            RECEIVER_READY=1
-            break
-        fi
-        sleep 1
-    done
-    if [[ "${RECEIVER_READY}" -ne 1 ]]; then
-        echo "The IoT receiver did not open port 8080. Check ${LOG_DIR}/iot_server.log" >&2
+echo "Waiting for the IoT receiver on port 8080..."
+RECEIVER_READY=0
+for _ in {1..15}; do
+    if ! kill -0 "${IOT_SERVER_PID}" 2>/dev/null; then
+        echo "The IoT receiver stopped. Check ${LOG_DIR}/iot_server.log" >&2
         exit 1
     fi
+    if python3 -c 'import socket; s=socket.create_connection(("127.0.0.1", 8080), timeout=1); s.close()' 2>/dev/null; then
+        RECEIVER_READY=1
+        break
+    fi
+    sleep 1
+done
+if [[ "${RECEIVER_READY}" -ne 1 ]]; then
+    echo "The IoT receiver did not open port 8080. Check ${LOG_DIR}/iot_server.log" >&2
+    exit 1
 fi
 
-if pgrep -f '[i]ot_device_simulator.py' >/dev/null; then
-    echo "IoT device simulator is already running; reusing it."
-else
-    python3 "${LAB_DIR}/iot_device_simulator.py" >>"${LOG_DIR}/iot_device_simulator.log" 2>&1 &
-    IOT_SIMULATOR_PID="$!"
-    PIDS+=("${IOT_SIMULATOR_PID}")
-fi
+python3 "${LAB_DIR}/iot_device_simulator.py" >>"${LOG_DIR}/iot_device_simulator.log" 2>&1 &
+IOT_SIMULATOR_PID="$!"
+PIDS+=("${IOT_SIMULATOR_PID}")
 
 cd "${PROJECT_DIR}"
 echo "Starting SMARTCARE. Logs: ${LOG_DIR}"

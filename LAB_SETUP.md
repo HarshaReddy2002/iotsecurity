@@ -18,7 +18,9 @@ After that, start the Ubuntu project from any new terminal with the short comman
 smartcare
 ```
 
-The launcher starts Suricata if needed, checks Zeek with `zeekctl` and deploys it if it is not running, reuses an IoT receiver or simulator that is already running, and starts any missing process plus the dashboard. While the launcher stays open, it checks the dashboard, the IoT processes it started, Suricata and Zeek every five seconds and attempts to restart a component if it exits. It keeps logs for processes it starts in `~/iot-lab/logs`. Press Ctrl+C in that terminal to stop the dashboard and IoT processes it started. Suricata and Zeek remain running as monitoring services.
+Each launcher run starts the IoT receiver and simulator fresh. It first stops existing processes matching those project scripts and clears any remaining listener on port 8080, then starts the receiver, simulator and dashboard. **Any process listening on port 8080 will be terminated** so the lab receiver can bind that port. Do not use port 8080 for an unrelated service while running SMARTCARE.
+
+The launcher starts Suricata if needed and checks Zeek with `zeekctl`, deploying it if it is not running. While the launcher stays open, it checks the dashboard, the IoT processes it started, Suricata and Zeek every five seconds and attempts to restart a component if it exits. It keeps logs for processes it starts in `~/iot-lab/logs`. Press Ctrl+C in that terminal to stop the dashboard and IoT processes it started. Suricata and Zeek remain running as monitoring services.
 
 The health monitor provides best-effort recovery; it cannot prevent every crash or recover from missing permissions, invalid configuration, hardware/kernel faults or repeated application errors. If a component cannot be restarted, the launcher prints a diagnostic command and the relevant service logs should be checked.
 
